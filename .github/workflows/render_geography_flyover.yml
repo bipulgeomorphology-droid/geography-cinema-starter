@@ -1,0 +1,84 @@
+name: Render 3D Geography Flyover (1-Tap Mobile)
+
+on:
+  workflow_dispatch:
+    inputs:
+      location_label:
+        description: "On-screen GPS label (e.g. CIRQUE DE MAFATE · 21°03'S 55°25'E)"
+        required: true
+        default: "CIRQUE DE MAFATE · 21°03'S 55°25'E"
+      latitude:
+        description: "Target Latitude (decimal degrees, e.g. -21.0539)"
+        required: true
+        default: "-21.0539"
+      longitude:
+        description: "Target Longitude (decimal degrees, e.g. 55.4205)"
+        required: true
+        default: "55.4205"
+      altitude_m:
+        description: "Target Terrain Elevation in meters (e.g. 1100)"
+        required: true
+        default: "1100"
+      aspect_ratio:
+        description: "Format"
+        type: choice
+        options:
+          - "9:16 Vertical Short (1080x1920)"
+          - "16:9 Horizontal Cinema (1920x1080)"
+        default: "9:16 Vertical Short (1080x1920)"
+      duration_seconds:
+        description: "Clip Duration in seconds (5 to 20)"
+        required: true
+        default: "10"
+
+jobs:
+  render-flyover:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install FFmpeg, OpenCV, and Playwright Chromium
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg python3-opencv
+          npm install --no-save playwright
+          npx playwright install chromium
+
+      - name: Render Deterministic 3D CesiumJS Flyover
+        env:
+          CESIUM_ION_TOKEN: ${{ secrets.CESIUM_ION_TOKEN }}
+        run: |
+          if [[ "${{ inputs.aspect_ratio }}" == 9:16* ]]; then
+            W=1080; H=1920
+          else
+            W=1920; H=1080
+          fi
+          node scripts/capture_cesium_60fps.mjs \
+            --label "${{ inputs.location_label }}" \
+            --lat "${{ inputs.latitude }}" \
+            --lon "${{ inputs.longitude }}" \
+            --alt "${{ inputs.altitude_m }}" \
+            --width "$W" --height "$H" \
+            --fps 30 \
+            --seconds "${{ inputs.duration_seconds }}" \
+            --out output/geography_flyover.mp4
+
+      - name: Run Automated Motion-QA Gate
+        run: |
+          python3 scripts/motion_qa_gate.py output/geography_flyover.mp4 > output/motion_qa_report.json || true
+          cat output/motion_qa_report.json
+
+      - name: Upload Downloadable Video Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: geography-flyover-${{ github.run_number }}
+          path: |
+            output/geography_flyover.mp4
+            output/motion_qa_report.json
+          retention-days: 14

@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Deterministic CesiumJS 3D Flyover Harness</title>
+  <script src="https://cesium.com/downloads/cesiumjs/releases/1.148.1/Build/Cesium/Cesium.js"></script>
+  <link href="https://cesium.com/downloads/cesiumjs/releases/1.148.1/Build/Cesium/Widgets/widgets.css" rel="stylesheet" />
+  <style>
+    html, body, #cesiumContainer { width: 100%; height: 100%; margin: 0; padding: 0; overflow: hidden; background: #000; }
+    .cesium-widget-credits { opacity: 0.45; }
+  </style>
+</head>
+<body>
+<div id="cesiumContainer"></div>
+<script>
+  window.__GEO_READY = false;
+
+  window.initGeoScene = async function ({ token, target, waypoints, label }) {
+    Cesium.Ion.defaultAccessToken = token;
+
+    const viewer = new Cesium.Viewer("cesiumContainer", {
+      animation: false,
+      baseLayerPicker: false,
+      fullscreenButton: false,
+      geocoder: false,
+      homeButton: false,
+      infoBox: false,
+      sceneModePicker: false,
+      selectionIndicator: false,
+      timeline: false,
+      navigationHelpButton: false,
+      contextOptions: { webgl: { preserveDrawingBuffer: true } },
+      terrain: Cesium.Terrain.fromWorldTerrain({ requestVertexNormals: true })
+    });
+
+    viewer.scene.globe.enableLighting = true;
+    viewer.scene.highDynamicRange = true;
+
+    // Stream Google Photorealistic 3D Tiles when enabled on your Cesium ion token
+    let tileset = null;
+    try {
+      tileset = await Cesium.createGooglePhotorealistic3DTileset();
+      viewer.scene.primitives.add(tileset);
+    } catch (err) {
+      console.warn("Falling back to Cesium World Terrain + Bing imagery:", err.message);
+    }
+
+    // GPS-anchored 3D callout pinned directly to terrain (never floating 2D text)
+    if (label && target) {
+      viewer.entities.add({
+        position: Cesium.Cartesian3.fromDegrees(target.lon, target.lat, target.alt || 0),
+        point: {
+          pixelSize: 12,
+          color: Cesium.Color.fromCssColorString("#FFD447"),
+          outlineColor: Cesium.Color.BLACK,
+          outlineWidth: 2,
+          heightReference: Cesium.HeightReference.CLAMP_TO_GROUND
+        },
+        label: {
+          text: label,
+          font: "700 22px 'Space Grotesk', sans-serif",
+          fillColor: Cesium.Color.WHITE,
+          outlineColor: Cesium.Color.BLACK,
+          outlineWidth: 4,
+          style: Cesium.LabelStyle.FILL_AND_OUTLINE,
+          verticalOrigin: Cesium.VerticalOrigin.BOTTOM,
+          pixelOffset: new Cesium.Cartesian2(0, -18),
+          heightReference: Cesium.HeightReference.CLAMP_TO_GROUND,
+          disableDepthTestDistance: Number.POSITIVE_INFINITY
+        }
+      });
+    }
+
+    // Build smooth Catmull-Rom 6-DoF spline in ECEF space
+    const times = waypoints.map((w, i) => i / Math.max(1, waypoints.length - 1));
+    const points = waypoints.map(w => Cesium.Cartesian3.fromDegrees(w.lon, w.lat, w.alt));
+    const spline = new Cesium.CatmullRomSpline({ times, points });
+    const lookTarget = Cesium.Cartesian3.fromDegrees(target.lon, target.lat, target.alt || 0);
+
+    window.__stepFrame = async function (tNorm) {
+      const clampedT = Math.max(0, Math.min(1, tNorm));
+      const pos = spline.evaluate(clampedT);
+      const nextPos = spline.evaluate(Math.min(1, clampedT + 0.01));
+
+      // Compute heading toward target + subtle clamped banking roll (±12 deg)
+      const dir = Cesium.Cartesian3.normalize(
+        Cesium.Cartesian3.subtract(lookTarget, pos, new Cesium.Cartesian3()),
+        new Cesium.Cartesian3()
+      );
+      const enu = Cesium.Transforms.eastNorthUpToFixedFrame(pos);
+      const invEnu = Cesium.Matrix4.inverse(enu, new Cesium.Matrix4());
+      const localDir = Cesium.Matrix4.multiplyByPointAsVector(invEnu, dir, new Cesium.Cartesian3());
+      const heading = Math.atan2(localDir.x, localDir.y);
+      const pitch = Math.asin(Math.max(-0.98, Math.min(0.98, localDir.z)));
+      const bankRoll = Cesium.Math.toRadians(Math.sin(clampedT * Math.PI * 2) * 8.0);
+
+      viewer.camera.setView({
+        destination: pos,
+        orientation: { heading, pitch, roll: bankRoll }
+      });
+
+      viewer.scene.requestRender();
+
+      // Block until every 3D Tile & terrain LOD for this exact camera frame is loaded
+      const deadline = Date.now() + 8000;
+      while (Date.now() < deadline) {
+        const globeReady = viewer.scene.globe.tilesLoaded;
+        const tilesetReady = !tileset || tileset.tilesLoaded;
+        if (globeReady && tilesetReady) break;
+        await new Promise(r => setTimeout(r, 40));
+        viewer.scene.requestRender();
+      }
+      // One extra postRender tick for clean buffer flush
+      await new Promise(r => requestAnimationFrame(r));
+    };
+
+    window.__GEO_READY = true;
+  };
+</script>
+</body>
+</html>

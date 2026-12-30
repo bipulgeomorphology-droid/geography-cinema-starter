@@ -1,0 +1,38 @@
+{
+  "mcpServers": {
+    "wikidata": {
+      "transport": "streamable-http",
+      "url": "https://wd-mcp.wmcloud.org",
+      "description": "Grounded Wikidata SPARQL & P625 coordinate verification"
+    },
+    "nasa-earthdata": {
+      "transport": "streamable-http",
+      "url": "https://cmr.earthdata.nasa.gov/mcp/v1",
+      "timeoutSeconds": 60,
+      "description": "NASA CMR satellite & terrain granule verification"
+    },
+    "gdal-mcp": {
+      "command": "uvx",
+      "args": ["gdal-mcp"],
+      "description": "EPSG:4326 GeoJSON validation, CRS reprojection, and DEM prep"
+    },
+    "cartesia": {
+      "command": "uvx",
+      "args": ["cartesia-mcp"],
+      "env": {
+        "CARTESIA_API_KEY": "${CARTESIA_API_KEY}"
+      },
+      "description": "Cartesia Sonic 3.6 documentary narration"
+    },
+    "blender-studio": {
+      "command": "uvx",
+      "args": ["mcp-for-blender"],
+      "description": "Optional Blueprint B: Blender 5.2+ 3D terrain & Cycles camera control"
+    },
+    "comfyui-studio": {
+      "command": "npx",
+      "args": ["-y", "comfyui-mcp"],
+      "description": "Optional Blueprint B: Wan 2.2 / Uni3C / LTX-2.5 / SeedVR2 graph control"
+    }
+  }
+}

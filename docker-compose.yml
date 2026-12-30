@@ -1,0 +1,37 @@
+services:
+  orchestrator-n8n:
+    image: n8nio/n8n:latest
+    container_name: geo_cinema_n8n
+    restart: unless-stopped
+    ports:
+      - "5678:5678"
+    env_file:
+      - .env
+    environment:
+      - GENERIC_TIMEZONE=UTC
+      - N8N_RUNNERS_ENABLED=true
+    volumes:
+      - n8n_data:/home/node/.n8n
+      - ./output:/data/output
+      - ./scripts:/data/scripts:ro
+
+  cinema-worker:
+    image: mcr.microsoft.com/playwright:v1.49.0-noble
+    container_name: geo_cinema_worker
+    working_dir: /workspace
+    env_file:
+      - .env
+    volumes:
+      - ./:/workspace
+    # Enable GPU passthrough for headless WebGL2 CesiumJS 60fps capture when NVIDIA runtime is installed:
+    # deploy:
+    #   resources:
+    #     reservations:
+    #       devices:
+    #         - driver: nvidia
+    #           count: 1
+    #           capabilities: [gpu]
+    command: ["sleep", "infinity"]
+
+volumes:
+  n8n_data:

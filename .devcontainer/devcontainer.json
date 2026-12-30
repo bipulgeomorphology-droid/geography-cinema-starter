@@ -1,0 +1,10 @@
+{
+  "name": "Geography Cinema Pipeline (Auto-Setup)",
+  "image": "mcr.microsoft.com/devcontainers/universal:2",
+  "postCreateCommand": "sudo apt-get update && sudo apt-get install -y ffmpeg python3-opencv && npm install --no-save playwright && npx playwright install chromium",
+  "customizations": {
+    "vscode": {
+      "extensions": ["ms-python.python"]
+    }
+  }
+}
